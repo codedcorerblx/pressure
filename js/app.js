@@ -88,10 +88,31 @@
 
   var els = {};
 
+  /* ---------------- visual card assets (Kroner icon + Roblox fonts) ---------------- */
+  var KRONER_ICON_SRC = "assets/kroner.png";
+  var kronerImg = new Image();
+  var kronerImgReady = false;
+  kronerImg.onload = function () {
+    kronerImgReady = true;
+    renderVisualCard();
+  };
+  kronerImg.src = KRONER_ICON_SRC;
+
+  function preloadVisualFonts() {
+    if (!document.fonts || !document.fonts.load) return;
+    Promise.all([
+      document.fonts.load('400 32px "Michroma"'),
+      document.fonts.load('700 32px "Roboto"')
+    ])
+      .then(function () { renderVisualCard(); })
+      .catch(function () { /* fallback fonts will still render */ });
+  }
+
   document.addEventListener("DOMContentLoaded", init);
 
   function init() {
     cacheEls();
+    preloadVisualFonts();
     captureDefaultMeta();
     detectReaderMode();
     bindGlobalUI();
@@ -166,6 +187,11 @@
     els.copyListFormatBtns = els.copyListFormatWrap
       ? Array.prototype.slice.call(els.copyListFormatWrap.querySelectorAll(".pill-btn"))
       : [];
+
+    els.visualCanvas = document.getElementById("visual-canvas");
+    els.visualStatus = document.getElementById("visual-status");
+    els.visualTitleInput = document.getElementById("visual-title-input");
+    els.downloadVisualBtn = document.getElementById("download-visual-btn");
 
     els.presetsList = document.getElementById("presets-list");
     els.savePresetBtn = document.getElementById("save-preset-btn");
@@ -254,6 +280,8 @@
       });
     }
     if (els.copyListBtn) els.copyListBtn.addEventListener("click", copyListAsText);
+    if (els.visualTitleInput) els.visualTitleInput.addEventListener("input", renderVisualCard);
+    if (els.downloadVisualBtn) els.downloadVisualBtn.addEventListener("click", downloadVisualCard);
 
     if (els.savePresetBtn) els.savePresetBtn.addEventListener("click", handleSaveCurrentAsPreset);
     if (els.exportConfigBtn) els.exportConfigBtn.addEventListener("click", handleExportCurrentSelection);
@@ -1637,6 +1665,193 @@
 
     els.totalBoost.textContent = totalBoost + "%";
     renderStarGauge(totalBoost);
+    renderVisualCard();
+  }
+
+  /* ---------------- rendering: Pressure visual card + PNG export ---------------- */
+
+  function renderVisualCard() {
+    var canvas = els.visualCanvas;
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    var entries = selectedEntriesSorted();
+    var totalBoost = entries.reduce(function (sum, e) { return sum + e.boost; }, 0);
+    var cardTitle = els.visualTitleInput ? els.visualTitleInput.value.trim() : "";
+
+    if (els.downloadVisualBtn) {
+      els.downloadVisualBtn.disabled = entries.length === 0;
+    }
+    if (els.visualStatus) {
+      els.visualStatus.textContent = entries.length
+        ? entries.length + (entries.length === 1 ? " mod" : " mods")
+        : "PNG Preview";
+    }
+
+    var W = 800;
+    var outerPad = 24;
+    var titleH = cardTitle ? 64 : 0;
+    var titleGap = cardTitle ? 16 : 0;
+    var boxX = outerPad;
+    var boxY = outerPad + titleH + titleGap;
+    var boxW = W - outerPad * 2;
+    var innerPad = 14;
+    var gapX = 14;
+    var gapY = 14;
+    var cols = 2;
+    var tileW = (boxW - innerPad * 2 - gapX) / cols;
+    var tileH = 74;
+    var rows = Math.max(4, Math.ceil(entries.length / cols));
+    var boxH = innerPad * 2 + rows * tileH + (rows - 1) * gapY;
+
+    var footerGap = 18;
+    var footerH = 82;
+    var bottomPad = 20;
+    var H = boxY + boxH + footerGap + footerH + bottomPad;
+
+    canvas.width = W;
+    canvas.height = H;
+
+    // Outer dark backdrop
+    ctx.fillStyle = "#0a0b0e";
+    ctx.fillRect(0, 0, W, H);
+
+    // Optional card title on top (same Roboto Bold font as TOTAL :)
+    if (cardTitle) {
+      var titleFontSize = 54;
+      ctx.font = '700 ' + titleFontSize + 'px "Roboto", sans-serif';
+      var titleMeasured = ctx.measureText(cardTitle).width;
+      if (titleMeasured > boxW && titleMeasured > 0) {
+        titleFontSize = Math.max(24, Math.floor(titleFontSize * (boxW / titleMeasured)));
+        ctx.font = '700 ' + titleFontSize + 'px "Roboto", sans-serif';
+      }
+      ctx.fillStyle = "#FFFFFF";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(cardTitle, W / 2, outerPad + titleH / 2 + 2);
+    }
+
+    // Inner dark slate board
+    ctx.fillStyle = "#2E3134";
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+
+    // Modifier tiles
+    if (!entries.length) {
+      ctx.save();
+      ctx.font = '400 22px "Michroma", sans-serif';
+      ctx.fillStyle = "#7a8088";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("SELECT MODIFIERS TO PREVIEW", boxX + boxW / 2, boxY + boxH / 2);
+      ctx.restore();
+    } else {
+      entries.forEach(function (entry, idx) {
+        var col = idx % cols;
+        var row = Math.floor(idx / cols);
+        var tx = boxX + innerPad + col * (tileW + gapX);
+        var ty = boxY + innerPad + row * (tileH + gapY);
+
+        // Tile fill: salmon-red for standard/positive modifiers, mint-green for negative-boost modifiers
+        ctx.fillStyle = entry.boost < 0 ? "#63D478" : "#FF6366";
+        ctx.fillRect(tx, ty, tileW, tileH);
+
+        // Auto-fit single-line text in Michroma (matching Roblox TextScaled + UIStroke)
+        var maxTextW = tileW - 22;
+        var fontSize = 44;
+        ctx.font = '400 ' + fontSize + 'px "Michroma", sans-serif';
+        var measured = ctx.measureText(entry.name).width;
+        if (measured > maxTextW && measured > 0) {
+          fontSize = Math.max(15, Math.floor(fontSize * (maxTextW / measured)));
+          ctx.font = '400 ' + fontSize + 'px "Michroma", sans-serif';
+        }
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineJoin = "round";
+        ctx.miterLimit = 2;
+        ctx.lineWidth = Math.max(3.5, Math.round(fontSize * 0.16 * 10) / 10);
+        ctx.strokeStyle = "#000000";
+        ctx.fillStyle = "#FFFFFF";
+
+        var cx = tx + tileW / 2;
+        var cy = ty + tileH / 2 + 1;
+        ctx.strokeText(entry.name, cx, cy);
+        ctx.fillText(entry.name, cx, cy);
+      });
+    }
+
+    // Crisp white border around the modifier box
+    ctx.strokeStyle = "#FFFFFF";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(boxX + 2, boxY + 2, boxW - 4, boxH - 4);
+
+    // Footer: "TOTAL :" on left, "+350%" + Kroner icon on right
+    var footerCenterY = boxY + boxH + footerGap + footerH / 2;
+    var iconSize = 74;
+    var iconGap = 12;
+    var labelStr = "TOTAL :";
+    var boostStr = (totalBoost > 0 ? "+" : "") + totalBoost + "%";
+
+    var footerFontSize = 60;
+    ctx.font = '700 ' + footerFontSize + 'px "Roboto", sans-serif';
+    var totalNeededW =
+      ctx.measureText(labelStr).width +
+      ctx.measureText(boostStr).width +
+      iconSize +
+      iconGap +
+      36;
+    if (totalNeededW > boxW) {
+      var scale = (boxW - iconSize - iconGap - 36) /
+        (ctx.measureText(labelStr).width + ctx.measureText(boostStr).width);
+      footerFontSize = Math.max(28, Math.floor(footerFontSize * scale));
+      ctx.font = '700 ' + footerFontSize + 'px "Roboto", sans-serif';
+    }
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textBaseline = "middle";
+
+    // Left: TOTAL :
+    ctx.textAlign = "left";
+    ctx.fillText(labelStr, boxX, footerCenterY + 2);
+
+    // Right: Kroner icon + percentage
+    var iconX = boxX + boxW - iconSize;
+    var iconY = footerCenterY - iconSize / 2;
+    if (kronerImgReady) {
+      ctx.drawImage(kronerImg, iconX, iconY, iconSize, iconSize);
+    }
+
+    ctx.textAlign = "right";
+    ctx.fillText(boostStr, iconX - iconGap, footerCenterY + 2);
+  }
+
+  function downloadVisualCard() {
+    if (!els.visualCanvas || !selected.size) {
+      showToast("Select at least one modifier first");
+      return;
+    }
+    renderVisualCard();
+    var entries = selectedEntriesSorted();
+    var totalBoost = entries.reduce(function (sum, e) { return sum + e.boost; }, 0);
+    var cardTitle = els.visualTitleInput ? els.visualTitleInput.value.trim() : "";
+    var titleSlug = cardTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    var filename = (titleSlug || "pressure-modifiers") + "-" + totalBoost + "pct.png";
+    try {
+      var dataUrl = els.visualCanvas.toDataURL("image/png");
+      var link = document.createElement("a");
+      link.download = filename;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast("Image downloaded");
+    } catch (e) {
+      showToast("Couldn't export image");
+    }
   }
 
   function renderStarGauge(totalBoost) {

@@ -134,6 +134,34 @@
     </div>
   </aside>
 
+  <aside class="panel visual-panel" aria-label="Modifier visual preview">
+    <div class="panel-head">
+      <span class="panel-head-label">// Visual Card</span>
+      <span class="panel-head-count" id="visual-status">PNG Preview</span>
+    </div>
+
+    <div class="visual-title-row">
+      <input
+        id="visual-title-input"
+        class="visual-title-input"
+        type="text"
+        maxlength="60"
+        placeholder="Card title (optional, e.g. BananaAppel's modifiers)"
+        aria-label="Visual card title"
+      >
+    </div>
+
+    <div class="visual-preview-wrap">
+      <canvas id="visual-canvas" class="visual-canvas" aria-label="Selected modifiers visual card"></canvas>
+    </div>
+
+    <div class="visual-actions">
+      <button id="download-visual-btn" class="btn btn-ghost" type="button" disabled>
+        <span class="btn-icon">&#11015;</span> Download PNG
+      </button>
+    </div>
+  </aside>
+
 </main>
 
 <section class="panel presets-panel" aria-label="Presets and configs">
